@@ -1,0 +1,40 @@
+# Python cache and environments
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.env
+.env.*
+!.env.sample
+*.egg-info/
+
+# Notebook state
+.ipynb_checkpoints/
+
+# Generated data and artifacts
+raw/
+output/
+output.zip
+*.csv
+*.tsv
+*.json
+*.jsonl
+*.parquet
+*.pdf
+*.zip
+*.log
+*.tmp
+*.bak
+downloaded_document.pdf
+
+# OS/editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Cursor files
+cursor_rules/
+

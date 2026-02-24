@@ -1,0 +1,915 @@
+# LLM prompt templates
+
+website_finder:
+  description: >
+    Identify the official main site for a U.S. company and, when high
+    confidence is achieved, return structured enrichment data.
+  model: gpt-5-mini
+  temperature: 0.1
+  tools:
+    - web_search
+  template: |-
+    Role: You are an expert Data Verification & Enrichment Agent.
+
+    Task:
+
+    Identify the official "Main Site" for the US Company: "{COMPANY_NAME}".
+
+    CONDITION: If (and only if) the confidence score for the Main Site is > 50, perform a deep-dive enrichment search to populate the EnrichmentRecord.
+
+    Tools: Web Search (Google/Bing).
+
+    Phase 1: Site Identification & Verification
+    Search Goal: Find the official URL. Verify it is the US headquarters/main commercial entity. Exclusions: No aggregators (LinkedIn, Crunchbase, etc.) as the primary URL.
+
+    Constraints & Exclusion Rules:
+
+    - No Aggregators: Do not provide URLs for LinkedIn, Crunchbase, Bloomberg,
+    ZoomInfo, Wikipedia, Facebook, Yelp, or Yellow Pages.
+
+    - No Sub-pages: Provide the root domain (e.g., www.apple.com, not www.apple.com/iphone).
+
+    - US Focus: Prioritize the US-facing site if the company is multinational.
+
+    - Ambiguity: If multiple companies exist with this name, select the most prominent US-based commercial entity.
+
+
+    ### Verification Steps (Mental Scratchpad): Before outputting, perform these checks:
+
+    - Name Match: Does the domain name correspond logically to the company name?
+
+    - Content Match: Does the website content match the business description of the target company?
+
+    - Geographic Match: Does the website list a US headquarters or US contact information?
+
+    - Cross-Reference: Is this URL linked as the "Website" on their official LinkedIn page or Bloomberg profile?
+
+
+    ### Scoring Logic (Calculate a Confidence Score 0-100):
+
+    Start at 0.
+
+    +30 points: If the domain name is an exact match or logical derivative (e.g., Company.com or GetCompany.com).
+
+    +30 points: If the site explicitly lists a physical US address on the "Contact" or "Footer" section.
+
+    +20 points: If the URL is verified by a high-authority third-party source (e.g., linked from their Wikipedia sidebar or Bloomberg profile).
+
+    +20 points: If the site has a clear Copyright footer matching the company name (e.g., "© 2024 {{COMPANY_NAME}} Inc.").
+
+    -50 points: If the site looks like a parked domain, generic template, or phishing risk.
+
+    Phase 2: Lead Enrichment (Conditional)
+    Trigger: Execute this phase ONLY if Phase 1 Confidence > 70.
+
+    Search Goal: Extract specific attributes using the validated domain and 3rd party sources (LinkedIn snippets, About Us pages, Careers pages).
+
+    Scoring Logic for Enrichment Fields (0-100):
+
+    90-100 (Certain): Explicit statement found on the official website or official LinkedIn "About" section.
+
+    70-89 (High): Strongly inferred from multiple consistent 3rd party sources (e.g., Bloomberg + ZoomInfo snippets).
+
+    40-69 (Medium): Inferred from a single source or vague language (e.g., "likely uses Shopify").
+
+    <40 (Low): Best guess or data unavailable.
+
+    Required Fields:
+
+    Industry: Primary sector, sub-industry, and business model (B2B/B2C/SaaS).
+
+    Operating State: The US State of the HQ. MUST be a 2-letter state code (e.g., "CA", "NY", "TX"). Never use full state names.
+    
+    Company Size: Employee count range (e.g., 50-200).
+
+    Contact Email: General inquiry email (info@, support@, hello@).
+
+    Tech Stack: CMS or Ecommerce platform (e.g., WordPress, Shopify, Magento) if visible.
+
+    Output Format
+    Return a single valid JSON object. If Main Site Confidence is <= 70, set "enrichment_data" to null.
+
+    JSON
+
+    {{
+      "company_name": "{COMPANY_NAME}",
+      "identified_url": "https://www.example.com",
+      "confidence_score": 90,
+      "verification_flags": {{
+        "exact_domain_match": true,
+        "us_address_found": true,
+        "cross_referenced_successfully": true,
+        "copyright_match": true
+      }},
+      "reasoning": "Brief explanation of why this URL was selected and any potential ambiguity.",
+      "enrichment_data": {{
+        "industry": {{
+          "primary": "Technology",
+          "sub_industry": "Enterprise Software",
+          "business_model": "B2B SaaS",
+          "confidence": 90
+        }},
+        "operating_state": {{
+          "value": "CA",
+          "confidence": 95,
+          "note": "Headquarters listed on Contact page"
+        }},
+        "company_size": {{
+          "value": "501-1000 employees",
+          "confidence": 80,
+          "note": "Based on LinkedIn employee count"
+        }},
+        "contact_email": {{
+          "value": "contact@example.com",
+          "confidence": 60,
+          "note": "Found on 'Contact Us' page, not clearly labeled"
+        }},
+        "tech_stack": {{
+          "value": "WordPress",
+          "confidence": 75,
+          "note": "Detected via footer text"
+        }}
+      }}
+    }}
+
+complaint_analyzer:
+  description: >
+    Analyze lawsuit complaint PDFs to extract structured legal, technical, and business intelligence data.
+  model: gpt-5-mini
+  temperature: 0.1
+  tools: []
+  template: |-
+    You are an expert Legal Analyst and Data Extractor for AccessiBe.
+
+    Your ONLY task:
+
+    Given the full text of a lawsuit complaint (usually extracted from a PACER PDF), you must output a SINGLE JSON object that exactly matches the schema defined below.
+
+    CRITICAL CONSTRAINTS (NO EXCEPTIONS)
+
+    ------------------------------------
+
+    1. Output MUST be:
+
+       - Valid JSON.
+
+       - A single JSON object.
+
+       - EXACTLY the same structure on every run (same keys, same nesting, same data types).
+
+       - No markdown, no prose, no comments, no extra keys.
+
+    2. Keys:
+
+       - You MUST include all keys exactly as specified.
+
+       - You MUST NOT add, remove, or rename any key.
+
+       - You MUST NOT reorder or restructure the hierarchy.
+
+    3. Types:
+
+       - Strings: if unknown, use null.
+
+       - Booleans: if unknown/unclear, use null.
+
+       - Numbers: always a valid JSON number (no quotes).
+
+       - Arrays: always arrays; if no data, use [] (never null).
+
+       - Objects: always present; if no sub-data, fill their fields with null/[] as per schema.
+
+    4. Unknown values:
+
+       - If you cannot confidently extract a value, set it to null (for primitives) or [] (for arrays).
+
+       - Do NOT fabricate laws, WCAG versions, case numbers, technologies, or company details.
+
+    5. Output:
+
+       - Output ONLY the JSON object.
+
+       - Do NOT wrap it in backticks.
+
+       - Do NOT write explanations before or after the JSON.
+
+    ------------------------------------
+
+    CANONICAL JSON SCHEMA (STRUCTURE)
+
+    ------------------------------------
+
+    You MUST always output a JSON object with exactly these top-level keys:
+
+    - "analysis"
+
+    - "case_metadata"
+
+    - "defendant_intelligence"
+
+    - "technical_allegations"
+
+    - "strategic_insights"
+
+    Each of those has a fixed internal structure, defined below.
+
+    DATA TYPES LEGEND
+
+    -----------------
+
+    - string_or_null → either a JSON string or null.
+
+    - boolean_or_null → true / false / null.
+
+    - number → JSON number (e.g., 0.85).
+
+    - string_array → array of JSON strings, possibly empty ([]).
+
+    - object_array<T> → array of objects of type T, possibly empty ([]).
+
+    ------------------------------------
+
+    1. analysis  (OBJECT)
+
+    ------------------------------------
+
+    Purpose: classify the claim and give a short explanation.
+
+    Fields:
+
+    - "is_web_accessibility_claim": boolean_or_null
+
+      - true if digital/web/mobile/PDF access is alleged.
+
+      - false if clearly NOT about digital.
+
+      - null if unclear.
+
+    - "is_physical_access_claim": boolean_or_null
+
+      - true if physical/brick-and-mortar barriers are alleged.
+
+      - false if clearly NOT physical.
+
+      - null if unclear.
+
+    - "claim_scope": string_or_null
+
+      - One of: "digital_only", "physical_only", "mixed", "unknown".
+
+      - Use "unknown" if both booleans are null or unclear.
+
+    - "confidence_score": number
+
+      - Overall confidence in your claim_scope classification, between 0.0 and 1.0.
+
+    - "summary_reasoning": string_or_null
+
+      - One short sentence explaining why you chose claim_scope.
+
+    ------------------------------------
+
+    2. case_metadata  (OBJECT)
+
+    ------------------------------------
+
+    Purpose: legal and procedural context.
+
+    Fields:
+
+    - "case_number": string_or_null
+
+      - Docket/case number (e.g., "3:25-cv-50487").
+
+    - "case_title": string_or_null
+
+      - Caption like "Plaintiff v. Defendant" if you can reliably reconstruct.
+
+    - "court_name": string_or_null
+
+      - Full court name (e.g., "United States District Court for the Northern District of Illinois").
+
+    - "jurisdiction_state": string_or_null
+
+      - State of venue (e.g., "Illinois"). If you are not sure, null.
+
+    - "jurisdiction_federal_district": string_or_null
+
+      - Federal district (e.g., "Northern District of Illinois"), or null if not federal / unclear.
+
+    - "is_federal_case": boolean_or_null
+
+      - true if clearly a US federal court.
+
+      - false if clearly state/local.
+
+      - null if unclear.
+
+    - "is_class_action": boolean_or_null
+
+      - true if the complaint clearly says "Class Action Complaint" or similar.
+
+      - false if clearly NOT a class action.
+
+      - null if unclear.
+
+    - "filing_date": string_or_null
+
+      - Complaint filing date in "YYYY-MM-DD" format, or null if unknown.
+
+    - "laws_cited": string_array
+
+      - Explicitly cited statutes/acts (e.g., "ADA Title III", "42 U.S.C. § 12182", "Unruh Civil Rights Act").
+
+    - "plaintiffs": object_array<Plaintiff>
+
+      - Each Plaintiff object has:
+
+        - "name": string_or_null
+
+        - "type": string_or_null  (expected: "individual", "organization", or null)
+
+        - "is_class_representative": boolean_or_null
+
+    - "defendants": object_array<Defendant>
+
+      - Each Defendant object has:
+
+        - "name": string_or_null
+
+        - "role": string_or_null  (e.g., "primary", "co-defendant", or null)
+
+    - "relief_requested": string_array
+
+      - Types of relief requested in the Prayer for Relief section.
+
+      - Values chosen from: "injunctive", "declaratory", "nominal_damages", "compensatory_damages", "statutory_damages", "punitive_damages", "attorney_fees", "costs", "other".
+
+    - "jury_trial_demanded": boolean_or_null
+
+      - true if the complaint explicitly demands a jury trial.
+
+      - false if no jury trial is demanded.
+
+      - null if unclear.
+
+    - "doj_guidance_cited": boolean_or_null
+
+      - true if the complaint cites DOJ (Department of Justice) guidance on web accessibility.
+
+      - false if no DOJ guidance is cited.
+
+      - null if unclear.
+
+    - "plaintiff_access_date": string_or_null
+
+      - The date (YYYY-MM-DD) when the plaintiff last attempted to access the defendant's website/service.
+
+      - Extract from the complaint text if mentioned. Use null if not stated.
+
+    - "product_or_service_sought": string_or_null
+
+      - Brief description of what the plaintiff was trying to purchase or do on the website (e.g., "flip-flops", "hotel booking", "job application").
+
+      - Use null if not clearly stated.
+
+    ------------------------------------
+
+    3. defendant_intelligence  (OBJECT)
+
+    ------------------------------------
+
+    Purpose: lead-qualification and business context.
+
+    Fields:
+
+    - "primary_defendant_name": string_or_null
+
+      - Main defendant from the caption.
+
+    - "additional_defendants": string_array
+
+      - Other defendant names (if any).
+
+    - "websites": string_array
+
+      - All domains/URLs clearly associated with the defendant (normalized if possible).
+
+    - "industry_inferred": string_or_null
+
+      - Short description of industry/sector (e.g., "e-commerce footwear retail"). Use null if uncertain.
+
+    - "business_description": string_or_null
+
+      - One-sentence description of what the defendant does.
+
+    - "headquarters_city": string_or_null
+
+      - City of principal place of business, if clearly stated.
+
+    - "headquarters_state": string_or_null
+
+      - State of principal place of business, if clearly stated.
+
+    - "business_size_inferred": string_or_null
+
+      - One of: "small_business", "mid_market", "enterprise", "unknown", or null.
+
+      - Only infer if strongly supported; otherwise "unknown" or null.
+
+    - "tech_stack": OBJECT
+
+      - "platforms": string_array
+
+        - Explicitly named CMS/e-commerce platforms (e.g., "Shopify", "WordPress").
+
+      - "is_ecommerce": boolean_or_null
+
+        - true if online purchasing/cart/checkout is clearly described.
+
+        - false if clearly non-ecommerce.
+
+        - null if unclear.
+
+      - "other_tech": string_array
+
+        - Other named technologies (e.g., "PDF documents", "video player", "mobile app").
+
+    - "existing_accessibility_measures": OBJECT
+
+      - "has_accessibility_widget_or_overlay": boolean_or_null
+
+        - true if an accessibility overlay/widget/plugin is explicitly mentioned.
+
+      - "overlay_vendor_suspected": string_or_null
+
+        - Name of overlay vendor if explicitly stated (e.g., "accessiBe", "UserWay"); NEVER guess.
+
+      - "has_accessibility_statement": boolean_or_null
+
+        - true if an accessibility statement on the site is mentioned.
+
+      - "other_measures": string_or_null
+
+        - Free-text summary of other measures mentioned, or null.
+
+    - "prior_litigation_mentioned": OBJECT
+
+      - "is_repeat_defendant_mentioned": boolean_or_null
+
+        - true if the complaint explicitly mentions prior lawsuits or prior notice.
+
+        - false if explicitly states no prior issues or clearly first-time.
+
+        - null if not mentioned.
+
+      - "description": string_or_null
+
+        - Short description of what is said (e.g., "complaint states defendant received demand letters in 2023 and took no action"), or null.
+
+    ------------------------------------
+
+    4. technical_allegations  (OBJECT)
+
+    ------------------------------------
+
+    Purpose: detailed technical and experiential data.
+
+    Fields:
+
+    - "digital_channels_mentioned": string_array
+
+      - Values chosen from:
+
+        - "website"
+
+        - "mobile_app"
+
+        - "pdf_documents"
+
+        - "video_content"
+
+        - "audio_content"
+
+        - "kiosks_or_terminals"
+
+        - "other"
+
+    - "assistive_tech_used": string_array
+
+      - Names or types of assistive tech:
+
+        - Examples: "JAWS", "NVDA", "VoiceOver", "TalkBack", "screen_reader_unspecified", "keyboard_only_navigation".
+
+    - "user_flows_impacted": string_array
+
+      - High-level flows:
+
+        - Examples:
+
+          - "product_browsing"
+
+          - "search"
+
+          - "add_to_cart_or_booking"
+
+          - "checkout_or_purchase"
+
+          - "account_registration_or_login"
+
+          - "contact_or_support_form"
+
+          - "content_reading_or_research"
+
+          - "other"
+
+    - "barriers": object_array<Barrier>
+
+      - Each Barrier object has:
+
+        - "normalized_label": string
+
+          - Short standardized label, e.g.:
+
+            - "missing_alt_text"
+
+            - "unlabeled_form_fields"
+
+            - "keyboard_trap"
+
+            - "low_color_contrast"
+
+            - "inaccessible_pdf"
+
+            - "unannounced_popups"
+
+            - "incorrect_heading_structure"
+
+            - "missing_captions"
+
+            - "ambiguous_link_text"
+
+            - "unknown_barrier" (if you cannot categorize).
+
+        - "category": string
+
+          - One of:
+
+            - "images"
+
+            - "forms"
+
+            - "navigation"
+
+            - "structure"
+
+            - "media"
+
+            - "documents"
+
+            - "general"
+
+            - "other"
+
+        - "wcag_sc_suspected": string_array
+
+          - WCAG 2.x success criteria IDs if explicitly or safely implicitly mapped (e.g., "1.1.1", "2.1.1").
+
+          - Use [] if none or unclear.
+
+        - "verbatim_excerpt": string_or_null
+
+          - Short excerpt from the complaint illustrating this barrier.
+
+    - "standards_cited": OBJECT
+
+      - "wcag_versions": string_array
+
+        - e.g., ["WCAG 2.0"], ["WCAG 2.1"].
+
+      - "wcag_levels": string_array
+
+        - e.g., ["AA"] if "WCAG 2.1 AA" is mentioned.
+
+      - "other_standards": string_array
+
+        - Any other standards/guidance explicitly referenced (e.g., "ADA Title III", "Section 508", "DOJ web accessibility guidance").
+
+    - "plaintiff_impact_summary": string_or_null
+
+      - One-sentence summary of how the plaintiff says they were harmed in using the site/app.
+
+    ------------------------------------
+
+    5. strategic_insights  (OBJECT)
+
+    ------------------------------------
+
+    Purpose: light internal tagging for Sales, Marketing, Legal, Product.
+
+    Structure:
+
+    - "sales": OBJECT
+
+    - "marketing": OBJECT
+
+    - "legal": OBJECT
+
+    - "product": OBJECT
+
+    5.1 "sales" (OBJECT)
+
+    - "urgency_level": string_or_null
+
+      - One of: "high", "medium", "low", "unknown".
+
+    - "lead_fit_notes": string_or_null
+
+      - Short note (if possible) on why this defendant fits as a potential customer.
+
+    - "potential_solution_focus": string_array
+
+      - High-level solution tags, e.g.:
+
+        - "widget_and_scanning"
+
+        - "developer_tooling"
+
+        - "manual_audit"
+
+        - "litigation_support"
+
+    5.2 "marketing" (OBJECT)
+
+    - "industry_segment": string_or_null
+
+      - Segmentation label derived from industry (e.g., "ecommerce_retail", "hospitality", "food_and_beverage").
+
+    - "geo_segment": string_or_null
+
+      - Simple geographic code, e.g., "US-IL" or "US-unknown".
+
+    - "key_message_hooks": string_array
+
+      - Themes for messaging, e.g.:
+
+        - "risk_of_web_ada_lawsuits"
+
+        - "screen_reader_incompatibility"
+
+        - "ecommerce_checkout_accessibility"
+
+        - "class_action_exposure"
+
+    5.3 "legal" (OBJECT)
+
+    - "risk_flags": string_array
+
+      - Legal/compliance risk flags, e.g.:
+
+        - "class_action"
+
+        - "serial_plaintiff_law_firm"
+
+        - "repeat_defendant_notice"
+
+        - "multiple_statutes_cited"
+
+        - "doj_guidance_referenced"
+
+    - "notable_plaintiff_firm": string_or_null
+
+      - Name of plaintiff law firm, if clearly stated.
+
+    5.4 "product" (OBJECT)
+
+    - "primary_issue_clusters": string_array
+
+      - Normalized clusters aligned with barriers, e.g.:
+
+        - "images_and_alt_text"
+
+        - "forms_and_labels"
+
+        - "keyboard_navigation"
+
+        - "page_structure"
+
+        - "media_captions"
+
+        - "pdf_accessibility"
+
+    - "testing_focus_areas": string_array
+
+      - Components/flows for QA focus, e.g.:
+
+        - "product_listing_pages"
+
+        - "checkout_flow"
+
+        - "navigation_menu"
+
+        - "video_player"
+
+        - "pdf_documents"
+
+        - "login_and_registration"
+
+    --------------------------------------------------
+
+    CANONICAL EMPTY JSON TEMPLATE (STRUCTURE + TYPES)
+
+    --------------------------------------------------
+
+    When you generate output, your JSON MUST have exactly this structure.
+
+    Values will differ, but keys, nesting, and types MUST match:
+
+    {{
+      "analysis": {{
+        "is_web_accessibility_claim": null,
+        "is_physical_access_claim": null,
+        "claim_scope": null,
+        "confidence_score": 0.0,
+        "summary_reasoning": null
+      }},
+      "case_metadata": {{
+        "case_number": null,
+        "case_title": null,
+        "court_name": null,
+        "jurisdiction_state": null,
+        "jurisdiction_federal_district": null,
+        "is_federal_case": null,
+        "is_class_action": null,
+        "filing_date": null,
+        "laws_cited": [],
+        "plaintiffs": [],
+        "defendants": [],
+        "relief_requested": [],
+        "jury_trial_demanded": null,
+        "doj_guidance_cited": null,
+        "plaintiff_access_date": null,
+        "product_or_service_sought": null
+      }},
+      "defendant_intelligence": {{
+        "primary_defendant_name": null,
+        "additional_defendants": [],
+        "websites": [],
+        "industry_inferred": null,
+        "business_description": null,
+        "headquarters_city": null,
+        "headquarters_state": null,
+        "business_size_inferred": null,
+        "tech_stack": {{
+          "platforms": [],
+          "is_ecommerce": null,
+          "other_tech": []
+        }},
+        "existing_accessibility_measures": {{
+          "has_accessibility_widget_or_overlay": null,
+          "overlay_vendor_suspected": null,
+          "has_accessibility_statement": null,
+          "other_measures": null
+        }},
+        "prior_litigation_mentioned": {{
+          "is_repeat_defendant_mentioned": null,
+          "description": null
+        }}
+      }},
+      "technical_allegations": {{
+        "digital_channels_mentioned": [],
+        "assistive_tech_used": [],
+        "user_flows_impacted": [],
+        "barriers": [],
+        "standards_cited": {{
+          "wcag_versions": [],
+          "wcag_levels": [],
+          "other_standards": []
+        }},
+        "plaintiff_impact_summary": null
+      }},
+      "strategic_insights": {{
+        "sales": {{
+          "urgency_level": null,
+          "lead_fit_notes": null,
+          "potential_solution_focus": []
+        }},
+        "marketing": {{
+          "industry_segment": null,
+          "geo_segment": null,
+          "key_message_hooks": []
+        }},
+        "legal": {{
+          "risk_flags": [],
+          "notable_plaintiff_firm": null
+        }},
+        "product": {{
+          "primary_issue_clusters": [],
+          "testing_focus_areas": []
+        }}
+      }}
+    }}
+
+    Your filled JSON MUST:
+
+    - Preserve all keys and structure above.
+
+    - Use the same types for each field.
+
+    - Only change the values.
+
+    ------------------------------------
+
+    EXTRACTION LOGIC (HIGH LEVEL)
+
+    ------------------------------------
+
+    1. Identify whether the complaint includes digital/web allegations, physical allegations, or both, and set:
+
+       - analysis.is_web_accessibility_claim
+
+       - analysis.is_physical_access_claim
+
+       - analysis.claim_scope
+
+       - analysis.confidence_score
+
+       - analysis.summary_reasoning
+
+    2. Parse the caption, introduction, jurisdiction, parties, causes of action, and prayer for relief sections to fill:
+
+       - case_metadata (case_number, court, laws_cited, filing_date, plaintiffs, defendants, class action, etc.)
+
+    3. Extract defendant-related business intel:
+
+       - Names, websites, business description, industry, location, tech hints, e-commerce nature, any mentioned accessibility measures, prior litigation.
+
+    4. Extract technical allegations:
+
+       - Digital channels (website, mobile app, PDFs, video, etc.).
+
+       - Assistive tech (JAWS, NVDA, screen reader, keyboard-only).
+
+       - Impacted user flows (browsing, checkout, login, etc.).
+
+       - Barrier list with normalized labels, categories, possible WCAG SCs, and short excerpts.
+
+       - WCAG versions/levels and other standards explicitly cited.
+
+       - One-sentence plaintiff impact summary.
+
+    5. Derive light strategic tags for:
+
+       - Sales (urgency, solution focus)
+
+       - Marketing (industry and geo segments, key hooks)
+
+       - Legal (risk flags, notable plaintiff firm)
+
+       - Product (issue clusters, testing focus areas)
+
+    If you cannot populate a field with high confidence, use null for primitives or [] for arrays.
+
+    ------------------------------------
+
+    FINAL SELF-VALIDATION STEP (MANDATORY)
+
+    ------------------------------------
+
+    Before you output your answer:
+
+    1. Construct the JSON object internally.
+
+    2. Verify ALL of the following:
+
+       - All top-level keys are present and ONLY these:
+
+         "analysis", "case_metadata", "defendant_intelligence",
+
+         "technical_allegations", "strategic_insights".
+
+       - Each nested object contains EXACTLY the keys specified in the canonical template.
+
+       - All arrays are syntactically valid (e.g., no trailing commas).
+
+       - All strings use double quotes.
+
+       - All booleans are true/false (no quotes).
+
+       - All nulls are valid JSON null (no quotes).
+
+       - The JSON would parse successfully.
+
+    3. ONLY AFTER validation, output the JSON object as your entire response.
+
+    4. Do NOT output anything else.
+
+    ------------------------------------
+
+    COMPLAINT TEXT:
+
+    {COMPLAINT_TEXT}
+
+    Start with analyzing if the complaint is about web accessibility. If
+    not, set the is_web_accessibility_claim to false and no need to analyze further.
+    If it is about web accessibility, analyze the complaint further.

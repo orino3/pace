@@ -1,0 +1,687 @@
+# Objective
+
+Build an automated daily intelligence system that identifies companies sued for web accessibility violations (ADA) and enriches their data with business intelligence. This POC focuses on PACER (federal courts) only, proving the developer can accurately gather legal data and enrich it using modern AI tools.
+
+**Business Context:** Companies sued for web accessibility violations are high-intent prospects for AccessiBe's solutions. This system automates lead generation by monitoring legal filings and enriching company data. Phase 1 validates data quality and developer capabilities before adding Salesforce integration.
+
+**PHASE 1 SCOPE CHANGE:** This POC will NOT include Salesforce integration. The developer will not have Salesforce API access initially. Focus is on proving ability to gather PACER data and enrich it accurately using LLMs and web APIs. Salesforce matching will be added in Phase 2.
+
+**Key Test:** Can the developer build a reliable, automated data pipeline with high-quality enrichment using modern AI tools?
+
+**CRITICAL NEW REQUIREMENTS:**
+
+- **Business Industry** - Must be extracted using LLM analysis of website content
+- **Operating State** - Must be determined from court location and/or website analysis
+- **LLM Usage** - Developer MUST leverage modern LLMs for data extraction and classification
+
+**Key Test:** Can the developer build a reliable, automated data pipeline that produces accurate, enriched leads using LLMs and APIs?
+
+# Integration Architecture
+
+## Phase 1: Simplified POC (No Salesforce)
+
+**Scope:** Prove capability to gather, enrich, and structure legal data accurately. Salesforce matching will be added in Phase 2 once API access is granted.
+
+### 1. PACER Legal Data Integration
+
+**API Endpoints:**
+
+| Endpoint | Method | Purpose | Rate Limit |
+| --- | --- | --- | --- |
+| PACER Case Locator API | GET | Query cases by nature of suit codes | TBD by developer |
+| PACER Docket API | GET | Retrieve case details and documents | $0.10/page |
+
+**Target Cases:**
+
+- Nature of Suit Code 446: "Americans with Disabilities - Other" (web accessibility)
+- Nature of Suit Code 445: "Americans with Disabilities - Employment" (if website-related)
+
+**Data to Extract:**
+
+- Case number and filing date
+- Defendant company name (primary target)
+- Court and jurisdiction (federal district)
+- **Business operating state** (extract from court location or case details)
+- Case status (active/pending/settled/dismissed)
+- Plaintiff name and attorney
+- Brief case description/allegations
+- PACER case URL
+
+### 2. Website Intelligence Enrichment
+
+**CRITICAL: Use LLMs for Data Extraction & Analysis**
+
+The developer MUST leverage large language models to:
+
+- Parse unstructured lawsuit text to extract business details
+- **Determine company industry from website content**
+- **Verify business location/operating state**
+- Classify business type (B2B, B2C, eCommerce, etc.)
+- Extract structured data from messy website data and legal documents(potentially)
+- Validate entity matches
+
+**Required Data Points:**
+
+- Company website URL (from lawsuit or web search)
+- **Business Industry** (CRITICAL - e.g., Retail, Healthcare, Financial Services, Hospitality, Food Service, Real Estate, Education, Professional Services, Technology, Manufacturing, Transportation, Media/Entertainment, Government, Non-Profit)
+- **Operating State(s)** (CRITICAL - primary state(s) of business operations)
+- Company size (employee count estimate)
+- Website accessibility score (automated WCAG scan)
+- Technology stack (CMS/platform)
+- Basic contact information (general email/phone)
+
+**Enrichment Strategy:**
+
+**Step 1: Find Company Website**
+
+- Check lawsuit documents for website mentions
+- Google search: "[Company Name] [State/City]"
+- Verify domain ownership matches defendant
+- Flag if no website found
+
+**Step 2: Industry Classification (LLM-Powered)**
+
+- Scrape website homepage, about page, and key pages
+- **Use LLM to analyze content and classify industry**
+- Example LLM prompt:
+
+```
+Based on this website content, classify this business's industry:
+
+Website: [URL]
+Homepage text: [scraped content]
+About page: [scraped content]
+
+Provide:
+1. Primary Industry (choose from list: Retail, Healthcare, Financial Services, Hospitality, Food Service, Real Estate, Education, Professional Services, Technology, Manufacturing, Transportation, Media/Entertainment, Government, Non-Profit, Other)
+2. Sub-industry (specific niche)
+3. Business model (B2B, B2C, B2B2C, eCommerce, etc.)
+4. Confidence score (0-100%)
+
+Return as JSON.
+```
+
+**Step 3: State/Location Extraction (Multi-Source)**
+
+- Primary: Extract from court jurisdiction in lawsuit
+- Secondary: Parse company address from website footer/contact page
+- Tertiary: Use business registry APIs if needed
+- **Use LLM to parse addresses and extract state:**
+
+```
+Extract the primary business operating state from this information:
+- Court location: [court district]
+- Website address: [scraped address]
+- Business registration: [if available]
+
+Return the 2-letter state code and confidence score.
+```
+
+**Step 4: Website Accessibility Analysis**
+
+- Run axe-core or WAVE automated scan
+- Generate WCAG 2.1 compliance score (A, AA, AAA)
+- Count total violations by severity (critical, serious, moderate, minor)
+- List top 3 violation categories (e.g., "Missing alt text", "Low contrast", "Keyboard navigation")
+
+**Enrichment APIs & Tools:**
+
+- **Modern LLM API** (REQUIRED for LLM analysis)
+- axe-core (via Puppeteer/Playwright) or WAVE API for accessibility
+- Clearbit/[Hunter.io](http://Hunter.io) for basic company data (optional)
+- BuiltWith API for tech stack (optional)
+
+**Entity Resolution Logic:**
+
+Critical: Verify we're enriching the correct business, not a different company with the same name.
+
+1. Match website domain from lawsuit docs if available
+2. Cross-reference company name + state + industry
+3. **Use LLM to verify entity match:**
+
+```
+Determine if these refer to the same business entity:
+
+Defendant in lawsuit:
+- Name: [Company Name from PACER]
+- Location: [Court District/State]
+- Context: [Brief case description]
+
+Website found:
+- URL: [domain]
+- Business name: [name on website]
+- Location: [address from website]
+- Industry: [determined industry]
+
+Are these the same entity? Provide:
+1. Match (Yes/No/Uncertain)
+2. Confidence score (0-100%)
+3. Reasoning
+
+Return as JSON.
+```
+
+1. Flag matches with confidence <70% for manual review
+2. Log specific reason for failed enrichments: "No website found", "Ambiguous match - multiple companies with same name", "Website defunct", "API error", etc.
+
+## Data Flow
+
+```
+[Daily Trigger - Local Cron or Cloud Scheduler]
+        ↓
+[Script 1: PACER Scraper]
+   - Query new cases (codes 446/445)
+   - Extract defendant + court data
+   - Extract business state from court jurisdiction
+   - Parse case details with LLM if needed
+   - Save raw case data (JSON)
+        ↓
+[Script 2: Website Discovery]
+   - Google search for company websites
+   - Validate domains against defendant info
+   - Use LLM to verify entity match
+        ↓
+[Script 3: Website Enrichment (LLM-Powered)]
+   - Scrape website content (homepage, about, contact)
+   - LLM classifies industry (required)
+   - LLM extracts/verifies operating state (required)
+   - Run accessibility scan (axe-core/WAVE)
+   - Determine tech stack
+        ↓
+[Script 4: CSV Generator]
+   - Merge all enriched data
+   - Calculate confidence scores
+   - Output daily CSV with all fields
+   - Generate cost tracking JSON
+```
+
+# Output Specification
+
+## Daily CSV File Format
+
+**Filename:** `accessibility_lawsuits_YYYY-MM-DD.csv`
+
+**Required Columns:**
+
+1. `case_number` - PACER case identifier
+2. `filing_date` - Date lawsuit was filed (YYYY-MM-DD)
+3. `defendant_name` - Company being sued
+4. `defendant_website` - Company website URL
+5. `business_industry` - **PRIMARY INDUSTRY** (CRITICAL FIELD)
+6. `business_sub_industry` - Specific niche/vertical
+7. `business_state` - **2-LETTER STATE CODE** (CRITICAL FIELD)
+8. `business_model` - B2B/B2C/eCommerce/etc.
+9. `company_size` - Employee count estimate
+10. `court_district` - Federal court district
+11. `case_status` - Active/Settled/Dismissed/Pending
+12. `plaintiff_name` - Person/entity filing lawsuit
+13. `plaintiff_attorney` - Law firm representing plaintiff
+14. `case_description` - Brief description of allegations
+15. `pacer_url` - Direct link to PACER case
+16. `accessibility_score` - WCAG compliance level (A/AA/AAA or percentage)
+17. `accessibility_violations` - Total violation count
+18. `top_violations` - Top 3 violation types (comma-separated)
+19. `tech_stack` - Website platform/CMS (if detected)
+20. `contact_email` - General business email (if found)
+21. `enrichment_status` - Success/Partial/Failed
+22. `enrichment_failure_reason` - Why enrichment failed (if applicable)
+23. `match_confidence_score` - 0-100% confidence in correct entity match
+24. `processing_date` - Date this record was processed (YYYY-MM-DD)
+
+**Example Row:**
+
+```
+"1:24-cv-12345","2025-11-10","Acme Retail Corp","https://acmeretail.com","Retail","Clothing & Apparel","NY","B2C/eCommerce","250-500","S.D.N.Y.","Active","John Doe","Disability Rights Law Firm LLP","Website inaccessible to screen readers","https://pacer.uscourts.gov/...","AA (Partial)","47","Missing alt text, Low contrast, No keyboard nav","Shopify","[info@acmeretail.com](mailto:info@acmeretail.com)","Success","","95","2025-11-11"
+```
+
+**Storage Location:**
+
+- Local development: `/output/lawsuits/`
+- Production GCP: Cloud Storage bucket `gs://accessibe-lawsuit-intel/daily-output/`
+
+# Testing Scenarios
+
+## Success Cases
+
+1. **New federal ADA lawsuit filed** → Captured within 24 hours, enriched with all fields, accurate industry/state
+2. **Common company name (e.g., "ABC Corp")** → LLM correctly identifies right entity by analyzing location + context
+3. **Website clearly shows industry** → LLM accurately classifies (e.g., restaurant as "Food Service - Casual Dining")
+4. **Company operates in multiple states** → Correctly identifies primary operating state
+5. **Website has accessibility issues** → Scan detects violations, scores appropriately (might be able to use accessibe internal scan tool)
+
+## Edge Cases
+
+1. **No website found for defendant** → Flags as failed enrichment with reason "No website found"
+2. **Ambiguous company name** → Multiple businesses called "Main Street Café" in different states → Uses court location to disambiguate
+3. **Industry unclear from website** → LLM analyzes deeply, provides best guess + lower confidence score
+4. **Website behind login/paywall** → Logs partial enrichment, gets what's accessible
+5. **State mismatch** → Court in CA but website shows TX address → Flags uncertainty, includes both
+6. **API rate limit hit** → Implements exponential backoff, continues processing
+7. **LLM returns unexpected format** → Parses flexibly, logs if JSON parse fails
+
+## Failure Cases
+
+1. **PACER API unavailable** → Logs error, retries 3x with backoff, sends alert if still failing
+2. **LLM API timeout** → Retries once, if fails marks enrichment as partial, continues with other records
+3. **Website completely down/404** → Logs as failed enrichment, moves to next record
+4. **Enrichment API quota exceeded** → Stops enrichment, outputs partial CSV, alerts on cost
+
+# Technical Requirements
+
+## PACER API Integration
+
+**Developer Responsibility:** Research and implement PACER API access independently
+
+**Must Document:**
+
+- How to obtain PACER API credentials (step-by-step)
+- Authentication flow and token management
+- Query syntax for nature of suit codes (446, 445)
+- How to parse case details from PACER responses
+- Cost per case lookup (pages accessed)
+- Daily cost estimate based on typical case count (10-50 cases/day)
+
+**Implementation Requirements:**
+
+- Query frequency: Daily at 6:00 AM ET (after overnight PACER updates)
+- Lookback period: Last 24 hours of filings
+- Error handling: Log all PACER errors with request details
+- Retry logic: 3 attempts with exponential backoff on failures
+- Cost tracking: Count pages accessed, calculate daily PACER costs
+
+## LLM Integration (CRITICAL)
+
+**This is a core test of developer capability with modern AI tools**
+
+**Requirements:**
+
+- Must use a modern, capable LLM
+- Implement structured output parsing (JSON mode or structured prompts)
+- Handle rate limits gracefully
+- Implement fallback logic if LLM fails
+- Track token usage and costs per request
+- Store prompts in config files (easy to iterate/improve)
+
+**Use Cases for LLM:**
+
+1. Industry classification from website content (REQUIRED)
+2. State extraction from addresses (REQUIRED)
+3. Entity matching validation (REQUIRED)
+4. Parsing messy lawsuit descriptions (if needed)
+5. Extracting structured data from unstructured text
+
+**Prompt Engineering:**
+
+- Use clear, specific prompts with examples
+- Request JSON output format for easy parsing
+- Include confidence scores in outputs
+- Handle cases where LLM returns "uncertain"
+
+## Website Scraping & Analysis
+
+**Requirements:**
+
+- Use headless browser (Puppeteer/Playwright) for dynamic sites
+- Implement rate limiting (max 5 concurrent requests)
+- Handle timeouts (10 sec per page max)
+- Extract clean text from HTML
+- Scrape key pages: homepage, about, contact
+- Respect robots.txt
+
+## Accessibility Scanning
+
+**Tools:** axe-core (via Puppeteer) or WAVE API
+
+**Output:**
+
+- WCAG compliance level (A, AA, AAA or percentage)
+- Total violation count by severity
+- Top 3-5 violation types
+- Generate brief report (for future use)
+
+## Cost Tracking & Monitoring
+
+**Daily Cost Breakdown Report:**
+
+Generate `cost_report_YYYY-MM-DD.json` with:
+
+```json
+{
+  "date": "2025-11-11",
+  "cases_processed": 15,
+  "enrichment_success_rate": 0.87,
+  "api_costs": {
+    "pacer": {
+      "calls": 15,
+      "pages_accessed": 75,
+      "cost_usd": 7.50
+    },
+    "llm_api": {
+      "calls": 45,
+      "tokens_used": 125000,
+      "cost_usd": 2.50
+    },
+    "axe_accessibility": {
+      "scans": 13,
+      "cost_usd": 0.00
+    },
+    "clearbit": {
+      "calls": 13,
+      "cost_usd": 1.30
+    }
+  },
+  "total_daily_cost": 11.30,
+  "cost_per_lead": 0.75,
+  "failed_enrichments": 2,
+  "failure_reasons": {
+    "no_website_found": 1,
+    "api_timeout": 1
+  }
+}
+```
+
+**Monthly Projection:**
+
+Developer must provide:
+
+- Estimated cost per case (based on actual API usage)
+- Projected monthly cost for 10, 25, 50 cases per day
+- Breakdown by API service
+- Recommendations for cost optimization
+
+**Expected Costs (Initial Estimate):**
+
+- PACER: $0.50-1.00 per case
+- LLM: $0.05-0.15 per case (3-5 calls at ~5K tokens each)
+- Enrichment APIs: $0.10-0.20 per case
+- **Total per case: $0.65-1.35**
+- **Monthly (30 cases/day): $600-1,200**
+
+Developer should validate or correct these estimates.
+
+## GCP Deployment Architecture
+
+**Design for GCP (even if developing locally):**
+
+### Recommended Setup
+
+**Option 1: Cloud Functions** (Simple, lower maintenance)
+
+- Triggered by Cloud Scheduler (daily at 6 AM ET)
+- Max runtime: 60 minutes (sufficient for 50 cases)
+- Writes output to Cloud Storage
+- Logs to Cloud Logging
+
+**Option 2: Cloud Run** (More flexible, better for heavier workloads)
+
+- Container-based, more control over environment
+- Can scale if needed
+- Same trigger/output pattern
+
+**Developer must provide:**
+
+- Recommended approach (Functions vs Run) with reasoning
+- Estimated compute costs (should be <$10/month)
+- Deployment configuration files (Dockerfile or function config)
+- Step-by-step deployment guide
+
+### Project Structure
+
+```
+/lawsuit-intel-scraper/
+  /src/
+    pacer_[scraper.py](http://scraper.py)          # PACER API integration
+    website_[finder.py](http://finder.py)         # Google search + validation
+    llm_[enricher.py](http://enricher.py)           # LLM-powered analysis
+    accessibility_[scanner.py](http://scanner.py)  # WCAG compliance checking
+    csv_[generator.py](http://generator.py)          # Output formatting
+    cost_[tracker.py](http://tracker.py)           # API cost monitoring
+    [main.py](http://main.py)                   # Orchestrator
+  /config/
+    prompts.yaml              # LLM prompt templates
+    api_config.yaml           # API endpoints, limits
+  /output/                    # Local CSV output
+  requirements.txt            # Python dependencies
+  [README.md](http://README.md)                   # Setup & deployment guide
+  Dockerfile                  # For Cloud Run (if used)
+```
+
+### Secret Management
+
+- All API keys in GCP Secret Manager
+- No hardcoded credentials in code
+- Environment variables for local development
+- Document which secrets are needed
+
+### Logging & Monitoring
+
+- Log to stdout (captured by Cloud Logging in GCP)
+- Log levels: INFO for progress, WARNING for issues, ERROR for failures
+- Include request IDs for tracing
+- Daily summary log with key metrics
+
+# Acceptance Criteria
+
+## Functional Requirements - Data Collection
+
+- [ ]  Successfully authenticates with PACER API
+- [ ]  Queries PACER for codes 446
+- [ ]  Captures 100% of new federal ADA cases filed in last 24 hours
+- [ ]  Extracts all required lawsuit data points
+- [ ]  Includes PACER case URL in output
+
+## Functional Requirements - Enrichment
+
+- [ ]  Finds company websites for 85%+ of defendants
+- [ ]  **Uses LLM to classify business industry** (100% of cases with websites)
+- [ ]  **Uses LLM to determine operating state** (100% of cases)
+- [ ]  Runs accessibility scans on found websites
+- [ ]  Logs specific failure reasons for unenriched cases
+- [ ]  Validates entity matches with confidence scoring
+
+## Quality Requirements
+
+- [ ]  **Industry classification accuracy: 90%+** (manual spot-check of 20 cases)
+- [ ]  **State identification accuracy: 95%+** (manual spot-check)
+- [ ]  Entity resolution accuracy: 95%+ (correct business identified)
+- [ ]  No duplicate records in daily CSV
+- [ ]  All confidence scores between 0-100
+- [ ]  Low-confidence matches (<70%) flagged clearly
+
+## Output Requirements
+
+- [ ]  Daily CSV contains all 24 required columns
+- [ ]  All dates in YYYY-MM-DD format
+- [ ]  All URLs are valid and clickable
+- [ ]  Industry values from defined list (no typos/variations)
+- [ ]  State values are valid 2-letter codes
+- [ ]  CSV properly escaped (commas in descriptions don't break format)
+
+## Performance Requirements
+
+- [ ]  Complete daily processing in <2 hours
+- [ ]  Handle 50+ cases per day without degradation
+- [ ]  Implement rate limiting for all APIs
+- [ ]  Retry logic with exponential backoff on failures
+- [ ]  Parallel processing where possible (5 concurrent max)
+
+## Reliability Requirements
+
+- [ ]  **Run autonomously for 1 week without manual intervention**
+- [ ]  Graceful failure: If one case fails, others continue
+- [ ]  Comprehensive error logging for debugging
+- [ ]  Daily status summary (cases processed, success rate, costs)
+
+## Cost Management
+
+- [ ]  Daily cost report JSON generated
+- [ ]  All API calls tracked with costs
+- [ ]  Cost per lead calculated accurately
+- [ ]  Monthly projection provided and validated against actual
+- [ ]  Alert if daily cost exceeds $5 (configurable threshold)
+
+## Documentation Requirements
+
+- [ ]  README with local setup instructions (tested by non-developer)
+- [ ]  PACER API access guide (how to get credentials, step-by-step)
+- [ ]  API budget estimate (daily and monthly, with assumptions)
+- [ ]  Expected API call volumes documented
+- [ ]  GCP deployment plan (architecture + step-by-step)
+- [ ]  Troubleshooting guide for common errors
+- [ ]  Code comments on complex logic (especially LLM prompts)
+
+# Success Metrics
+
+**POC is considered successful when:**
+
+1. **Data Completeness:** 100% of new federal ADA cases (446) captured daily
+2. **Enrichment Rate:** 85%+ of defendants have enriched data (website + industry + state)
+3. **Data Quality:**
+    - Industry classification: 90%+ accuracy on manual review
+    - State identification: 95%+ accuracy on manual review
+4. **Autonomous Operation:** Runs for 7 consecutive days without manual intervention or fixes
+5. **Cost Transparency:** Daily cost reports generated with accurate API usage tracking
+6. **Budget Validation:** Actual costs within 20% of developer's estimate
+7. **Code Quality:** Clean, documented, modular code that another developer could maintain
+
+**Key Performance Indicators (Week 1):**
+
+- Total cases processed: Target 70-100 (10-15 per day)
+- Enrichment success rate: Target 85%+
+- Industry classification provided: Target 100% of enriched cases
+- State identified: Target 100% of cases
+- Average cost per lead: Target <$1.00
+- System uptime: Target 100% (all 7 daily runs succeed)
+- Processing time: Target <90 minutes per daily run
+
+# Verification Checklist
+
+## Functionality
+
+- [ ]  PACER queries return only relevant cases (codes 446, no false positives)
+- [ ]  All case data fields populated correctly
+- [ ]  Website URLs are valid and match defendants
+- [ ]  **Industry values make sense** (not "Unknown" or gibberish)
+- [ ]  **State codes are valid** (real 2-letter codes)
+- [ ]  CSV format matches specification exactly
+- [ ]  PACER URLs are clickable and valid
+- [ ]  Accessibility scores are reasonable (not all 0% or 100%)
+- [ ]  Entity resolution handles ambiguous names correctly
+
+## LLM Integration Quality
+
+- [ ]  LLM prompts are clear and produce consistent results
+- [ ]  JSON parsing from LLM outputs works reliably
+- [ ]  Confidence scores are meaningful (vary based on data quality)
+- [ ]  LLM fallback logic works when API fails
+- [ ]  Token usage is reasonable (not excessive re-prompting)
+- [ ]  Prompts are stored in config files (easy to modify)
+
+## Code Quality
+
+- [ ]  Code is modular (separate files for each function)
+- [ ]  Configuration separated from code (no hardcoded values)
+- [ ]  No hardcoded API keys (env vars or config files)
+- [ ]  Functions have clear docstrings
+- [ ]  Error handling on all API calls
+- [ ]  Logging is comprehensive but not excessive
+- [ ]  Variable names are descriptive
+- [ ]  Code follows Python best practices (PEP 8)
+
+## Cost Management
+
+- [ ]  Cost tracking captures ALL API calls
+- [ ]  Cost per lead calculated accurately
+- [ ]  Monthly cost projection provided
+- [ ]  Actual costs match estimates (within 20%)
+- [ ]  Recommendations for cost optimization provided
+
+## Deployment Readiness
+
+- [ ]  Code runs locally without modification
+- [ ]  GCP deployment plan is detailed and actionable
+- [ ]  All dependencies listed in requirements.txt with versions
+- [ ]  Environment variables documented
+- [ ]  Deployment can be done by following README
+
+## Documentation
+
+- [ ]  Setup guide tested by non-developer
+- [ ]  PACER API access steps are complete and accurate
+- [ ]  Troubleshooting section covers common errors
+- [ ]  GCP deployment steps are clear and tested
+- [ ]  Cost estimates include calculations and assumptions
+- [ ]  Code has inline comments explaining complex logic
+
+# Developer Deliverables Summary
+
+## Code & Functionality
+
+1. ✅ Working Python scripts for all components:
+    - PACER scraper with API integration
+    - Website discovery and validation
+    - LLM-powered enrichment (industry, state, entity matching)
+    - Accessibility scanner
+    - CSV generator
+    - Cost tracker
+2. ✅ Daily CSV output with all 24 required columns
+3. ✅ Daily cost tracking JSON
+4. ✅ 7 consecutive days of successful autonomous operation
+
+## Documentation
+
+1. ✅ Comprehensive README:
+    - Local setup instructions
+    - How to run the scraper
+    - How to configure API keys
+2. ✅ PACER API access guide:
+    - How to create PACER account
+    - How to get API credentials
+    - Authentication setup
+    - Query examples
+3. ✅ API budget documentation:
+    - Cost per case breakdown
+    - Daily cost estimate (10, 25, 50 cases)
+    - Monthly projection
+    - Cost optimization recommendations
+4. ✅ API call volume estimates:
+    - Calls per case by API
+    - Daily total API calls
+    - Rate limit considerations
+5. ✅ GCP deployment plan:
+    - Recommended architecture (Functions vs Run)
+    - Compute cost estimate
+    - Step-by-step deployment instructions
+    - How to update code post-deployment
+6. ✅ Troubleshooting guide:
+    - Common errors and solutions
+    - How to debug PACER issues
+    - How to debug LLM issues
+    - Monitoring and alerts
+
+## Analysis & Recommendations
+
+1. ✅ Week 1 performance report:
+    - Total cases processed
+    - Enrichment success rate
+    - Industry classification accuracy (spot-checked)
+    - State identification accuracy (spot-checked)
+    - Actual costs vs estimates
+    - Any issues encountered
+2. ✅ Lessons learned & recommendations:
+    - What worked well
+    - What could be improved
+    - Suggestions for Phase 2 (state courts, Salesforce)
+
+---
+
+**This is a straightforward project testing fundamental skills:**
+
+- API integration (PACER)
+- Web scraping and data extraction
+- LLM prompt engineering and integration
+- Data quality and validation
+- Cost tracking and optimization
+- Documentation and deployment planning
+
+**Priority:** P1 - High

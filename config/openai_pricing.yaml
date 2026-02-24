@@ -1,0 +1,64 @@
+version: "2025-04-01"
+currency: USD
+description: "Pricing table for OpenAI Models (Standard & Preview/Beta)"
+
+# Pricing is per 1 Million Tokens unless specified
+models:
+  # --- Flagship Models ---
+  gpt-4o:
+    input: 2.50
+    cached_input: 1.25
+    output: 10.00
+  gpt-4o-2024-08-06:
+    input: 2.50
+    cached_input: 1.25
+    output: 10.00
+  gpt-4o-audio-preview:
+    input: 2.50
+    cached_input: 1.25
+    output: 10.00
+
+  # --- Cost-Efficient Models ---
+  gpt-4o-mini:
+    input: 0.15
+    cached_input: 0.075
+    output: 0.60
+  gpt-4o-mini-2024-07-18:
+    input: 0.15
+    cached_input: 0.075
+    output: 0.60
+
+  # --- Reasoning Models (o1 series) ---
+  o1-preview:
+    input: 15.00
+    cached_input: 7.50
+    output: 60.00
+  o1-mini:
+    input: 3.00
+    cached_input: 1.50
+    output: 12.00
+    
+  # --- Future / Beta Models (From your context) ---
+  # Based on 2025 leaked/preview tiers found in search
+  gpt-5-mini-2025-08-07:
+    input: 0.25
+    cached_input: 0.025  # Often heavily discounted (10%) in newer tiers
+    output: 2.00
+  gpt-5:
+    input: 1.25
+    cached_input: 0.125
+    output: 10.00
+
+# Hosted Tool Costs (Per Unit)
+# Note: "Function Calling" (your own code) is free (just tokens).
+# These costs apply to OpenAI's built-in hosted tools.
+tools:
+  web_search_call:
+    unit: "per_call"
+    price: 0.01  # ~$10.00 per 1k searches
+  code_interpreter:
+    unit: "per_session"
+    price: 0.03
+  file_search_storage:
+    unit: "per_gb_day"
+    price: 0.10

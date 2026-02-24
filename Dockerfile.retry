@@ -1,0 +1,40 @@
+FROM python:3.11-slim
+
+# Basic Python settings
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# Install Google Chrome and its dependencies
+# The 'slim' image is based on Debian, so we use apt-get.
+# We install dependencies first, then the Google repo key and source list, 
+# then google-chrome-stable itself.
+RUN apt-get update && apt-get install -y \
+    wget \
+    gnupg \
+    unzip \
+    --no-install-recommends \
+    && wget -q -O - https://dl-ssl.google.com/linux/linux_signing_key.pub | gpg --dearmor > /etc/apt/trusted.gpg.d/google-archive.gpg \
+    && sh -c 'echo "deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" >> /etc/apt/sources.list.d/google.list' \
+    && apt-get update \
+    && apt-get install -y google-chrome-stable \
+    --no-install-recommends \
+    # Clean up to keep the layer small
+    && rm -rf /var/lib/apt/lists/*
+
+# Project root inside the container
+WORKDIR /app
+
+# 1) Install dependencies first (better layer caching)
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# 2) Copy the rest of your code (including src/, config/, etc.)
+COPY . .
+
+# 3) Set environment variables for Chrome usage
+ENV CHROME_BIN=/usr/bin/google-chrome-stable \
+    CHROME_PATH=/usr/bin/google-chrome-stable
+
+# Run the retry processor CLI
+CMD ["sh", "-c", "python -m src.retry_cli"]
+

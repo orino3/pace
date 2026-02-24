@@ -1,0 +1,49 @@
+pacer:
+  environment: prod
+
+  base_urls:
+    qa:
+      auth: https://qa-login.uscourts.gov
+      pcl: https://qa-pcl.uscourts.gov
+    prod:
+      auth: https://pacer.login.uscourts.gov
+      pcl: https://pcl.uscourts.gov
+
+  endpoints:
+    authenticate: /services/cso-auth
+    logout: /services/cso-logout
+    case_search: /pcl-public-api/rest/cases/find
+    docket_summary: /pcl-public-api/rest/cases/dockets/{case_id}
+
+  credential_aliases:
+    default:
+      username_env: PACER_USER
+      password_env: PACER_PASS
+      client_code_env: PACER_CLIENT_CODE
+      otp_env: PACER_OTP
+
+  defaults:
+    lookback_hours: 24
+    nature_of_suit_codes:
+      - "446"
+    sort:
+      - dateFiled,DESC
+    page_size: 100
+
+  retry:
+    attempts: 3
+    base_delay_seconds: 5
+    jitter_seconds: 2
+
+  session:
+    timeout_seconds: 30
+
+  storage:
+    raw_payload_subdir: raw/pacer
+    summary_subdir: summaries/pacer
+
+  cost:
+    per_page_usd: 0.1
+    estimated_pages_per_case: 1.0
+
+  portal_base_url: https://pacer.uscourts.gov

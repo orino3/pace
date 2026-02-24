@@ -1,0 +1,29 @@
+# Cloud Build configuration for Retry Processor Docker image
+# This builds and pushes the retry processor image to Google Artifact Registry
+
+steps:
+- name: 'gcr.io/cloud-builders/docker'
+  id: 'Build Retry Processor'
+  args:
+    - 'build'
+    - '-f'
+    - 'Dockerfile.retry'
+    - '-t'
+    # Tag 1: The unique, traceable SHORT_SHA tag (recommended for specific revisions)
+    - 'us-central1-docker.pkg.dev/$PROJECT_ID/lawsuit-repo/intel-scrapper-retry:$SHORT_SHA' 
+    - '-t'
+    # Tag 2: The latest tag (for convenience/default deployments)
+    - 'us-central1-docker.pkg.dev/$PROJECT_ID/lawsuit-repo/intel-scrapper-retry:latest' 
+    - '.' 
+
+# Cloud Build automatically pushes ALL images listed here upon success.
+images:
+  # Image 1 (Must match Tag 1 in args)
+  - 'us-central1-docker.pkg.dev/$PROJECT_ID/lawsuit-repo/intel-scrapper-retry:$SHORT_SHA'
+  # Image 2 (Must match Tag 2 in args)
+  - 'us-central1-docker.pkg.dev/$PROJECT_ID/lawsuit-repo/intel-scrapper-retry:latest' 
+
+# OPTIONS: Critical fix for the "logs_bucket" error.
+options:
+  logging: CLOUD_LOGGING_ONLY
+
